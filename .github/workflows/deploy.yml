@@ -2,7 +2,7 @@ name: deploy
 
 on:
   push:
-    branches: [main]
+    # Only version tags deploy: RC tags to the testnets, release tags to mainnet.
     tags: ['v*.*.*']
 
 jobs:
@@ -22,9 +22,6 @@ jobs:
           elif [[ "${{github.ref}}" == refs/tags/v* ]]; then
             echo "Setting mainnet environment"
             echo "environment=mainnet" >> $GITHUB_OUTPUT
-          elif [[ "${{github.ref}}" == "refs/heads/main" ]]; then
-            echo "Setting dev environment"
-            echo "environment=dev" >> $GITHUB_OUTPUT
           fi
 
           echo "timestamp=`date +%s`" >> $GITHUB_OUTPUT
@@ -67,35 +64,6 @@ jobs:
           path: node_modules.tar
           if-no-files-found: error
           retention-days: 1
-  deploy-dev:
-    needs: [init, dependencies]
-
-    if: ${{ needs.init.outputs.environment == 'dev' }}
-
-    uses: ./.github/workflows/deploy-reusable.yml
-    with:
-      aws_region: eu-central-1
-      aws_iam_role: arn:aws:iam::769498303037:role/ExplorerServiceGitHubActionsRole
-      aws_secret_arn: arn:aws:secretsmanager:eu-central-1:769498303037:secret:ExplorerService/dev-0ikehC
-      serverless_stage: dev
-      docker_image_tag: main-${{ github.sha }}-${{ needs.init.outputs.timestamp }}
-      # XXX: Some env vars come from the secret https://eu-central-1.console.aws.amazon.com/secretsmanager/secret?name=ExplorerService%2Fdev&region=eu-central-1
-      api_port: 3001
-      hathor_core_url: https://node.explorer.testnet.hathor.network
-      hathor_nodes: https://node1.testnet.hathor.network,https://node.explorer.testnet.hathor.network
-      redis_key_prefix: hathor-explorer-service-dev
-      redis_port: 6379
-      redis_db: 1
-      metadata_bucket: hathor-explorer-metadata-dev
-      cors_allowed_regex: .*
-      elastic_index: dev-token
-      elastic_tx_index: dev-tx
-      elastic_token_balances_index: dev-token-balance
-      healthcheck_hathor_core_enabled: true
-      healthcheck_wallet_service_db_enabled: true
-      healthcheck_elasticsearch_enabled: true
-      healthcheck_redis_enabled: true
-
   deploy-testnet-india:
     needs: [init, dependencies]
 
