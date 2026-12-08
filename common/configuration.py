@@ -59,7 +59,10 @@ DATA_AGGREGATOR_LAMBDA_NAME = config("DATA_AGGREGATOR_LAMBDA_NAME", default=None
 HATHOR_CORE_URL = config("HATHOR_CORE_URL", default=None)
 
 HATHOR_NODES = config("HATHOR_NODES", default="", cast=Csv())
-NODE_CACHE_TTL = config("NODE_CACHE_TTL", default=30)
+# Seconds the data collector waits between two rounds of status collection.
+# Keep it well below NODE_CACHE_TTL, or the nodes expire from the cache between rounds.
+DATA_COLLECTOR_INTERVAL = config("DATA_COLLECTOR_INTERVAL", default=30, cast=int)
+NODE_CACHE_TTL = config("NODE_CACHE_TTL", default=90)
 
 REDIS_KEY_PREFIX = config("REDIS_KEY_PREFIX", default=None)
 REDIS_HOST = config("REDIS_HOST", default=None)
