@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "hathor-explorer-service"
-version = "0.23.2"
+version = "0.24.0-rc.1"
 package-mode = false
 description = ""
 authors = ["Hathor Labs <contact@hathor.network>"]
@@ -69,6 +69,7 @@ omit = [
 [tool.mypy]
 ignore_missing_imports = true
 strict_optional = true
+explicit_package_bases = true
 exclude = [
     '/tests',
 ]

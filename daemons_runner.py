@@ -2,6 +2,7 @@
 
 import asyncio
 
+from common.configuration import DATA_COLLECTOR_INTERVAL
 from daemons.data_collector import DataCollector
 
 
@@ -10,8 +11,8 @@ async def data_collector() -> None:
     while True:
         # This could take longer to run than the sleep time, so we wait for it to finish
         await data_collector.run()
-        # Wait for 1 second before running again
-        await asyncio.sleep(1)
+        # Wait before running again
+        await asyncio.sleep(DATA_COLLECTOR_INTERVAL)
 
 
 def main() -> None:

@@ -8,7 +8,8 @@ permissions:
 env:
   ELASTIC_SEARCH_TIMEOUT: 25
   ELASTIC_RESULTS_PER_PAGE: 10
-  NODE_CACHE_TTL: 30
+  # Keep it well above the DATA_COLLECTOR_INTERVAL of the data collector daemon
+  NODE_CACHE_TTL: 90
 
 on:
   workflow_call:
