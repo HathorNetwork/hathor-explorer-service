@@ -497,7 +497,7 @@ class TestHathorCoreClient:
         result = client.get_text("/some/path", {"page": 2})
 
         mocked_get.assert_called_once_with(
-            "https://mydomain.com/some/path", params={"page": 2}
+            "https://mydomain.com/some/path", params={"page": 2}, timeout=5
         )
         assert result
         assert result == expected
@@ -512,7 +512,7 @@ class TestHathorCoreClient:
         result = client.get("/some/path", {"page": 2})
 
         mocked_get.assert_called_once_with(
-            "http://mydomain.com/some/path", params={"page": 2}
+            "http://mydomain.com/some/path", params={"page": 2}, timeout=5
         )
         assert result
         assert result["success"] is True
@@ -526,7 +526,7 @@ class TestHathorCoreClient:
         result = client.get("/some/path", {"id": 42})
 
         mocked_get.assert_called_once_with(
-            "https://mydomain.com/some/path", params={"id": 42}
+            "https://mydomain.com/some/path", params={"id": 42}, timeout=5
         )
         assert result is None
 
@@ -540,7 +540,7 @@ class TestHathorCoreClient:
             result = client.get("/some/path", {"page": -12})
 
             mocked_get.assert_called_once_with(
-                "https://mydomain.com/some/path", params={"page": -12}
+                "https://mydomain.com/some/path", params={"page": -12}, timeout=5
             )
 
             assert result
@@ -555,5 +555,25 @@ class TestHathorCoreClient:
         with raises(Exception, match=r"timeout"):
             client.get("/some/path", {"page": 69})
         mocked_get.assert_called_once_with(
-            "https://mydomain.com/some/path", params={"page": 69}
+            "https://mydomain.com/some/path", params={"page": 69}, timeout=5
+        )
+
+    @patch("gateways.clients.hathor_core_client.requests.get")
+    def test_get_keeps_the_caller_timeout(self, mocked_get):
+        mocked_get.return_value = MagicMock(status_code=200, text="{}")
+
+        HathorCoreClient("https://mydomain.com").get("/some/path", timeout=10)
+
+        mocked_get.assert_called_once_with(
+            "https://mydomain.com/some/path", params=None, timeout=10
+        )
+
+    @patch("gateways.clients.hathor_core_client.requests.post")
+    def test_post_has_a_default_timeout(self, mocked_post):
+        mocked_post.return_value = MagicMock(status_code=200, text="{}")
+
+        HathorCoreClient("https://mydomain.com").post("/some/path", {"a": 1})
+
+        mocked_post.assert_called_once_with(
+            "https://mydomain.com/some/path", json={"a": 1}, timeout=5
         )

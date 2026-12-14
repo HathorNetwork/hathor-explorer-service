@@ -71,6 +71,8 @@ REDIS_DB = config("REDIS_DB", default="0", cast=int)
 REDIS_TIMEOUT = config("REDIS_TIMEOUT", default="2", cast=int)
 
 METADATA_BUCKET = config("METADATA_BUCKET", default=None)
+# Read the metadata bucket without credentials. It only works for a public bucket.
+S3_UNSIGNED = config("S3_UNSIGNED", default=False, cast=bool)
 
 CORS_ALLOWED_REGEX = config(
     "CORS_ALLOWED_REGEX", default=r"https?://([a-z0-9]*\.){0,5}hathor\.network"
