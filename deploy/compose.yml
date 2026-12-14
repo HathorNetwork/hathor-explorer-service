@@ -1,0 +1,85 @@
+# The API, with what it needs, as it runs in a host. Run it with `make run-api`.
+#
+# The defaults use the public testnet fullnode. The variables are in deploy/README.md.
+name: explorer-service
+
+x-hardened: &hardened
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: 20m, max-file: "3"}
+
+services:
+  api:
+    <<: *hardened
+    image: ${API_IMAGE:-hathor-explorer-service-api:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile_Api
+    environment:
+      ENVIRONMENT: prod
+      HATHOR_CORE_URL: ${HATHOR_CORE_URL:-https://node1.testnet.hathor.network}
+      CORS_ALLOWED_REGEX: &cors ${CORS_ALLOWED_REGEX:-https?://([a-z0-9\-]*\.){0,5}hathor\.network}
+      NODE_CACHE_TTL: "90"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_KEY_PREFIX: &prefix ${REDIS_KEY_PREFIX:-hathor-explorer-service}
+      METADATA_BUCKET: ${METADATA_BUCKET:-hathor-explorer-metadata-mainnet}
+      S3_UNSIGNED: "true"
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-eu-central-1}
+      HEALTHCHECK_HATHOR_CORE_ENABLED: "true"
+      HEALTHCHECK_REDIS_ENABLED: "true"
+      # These need Elasticsearch or the wallet-service database
+      API_DISABLED_FUNCTIONS: >-
+        get_tokenbalances_handler,get_tokenbalance_info_handler,get_tokens_handler,es_get_token_handler,get_best_chain_height,walletServiceAddressBalance,walletServiceAddressHistory,walletServiceAddressTokens,network_statistics_handler
+    tmpfs: ["/tmp:size=64m,uid=10007,gid=10007"]
+    mem_limit: 512m
+    cpus: 1
+    depends_on: [redis]
+
+  nginx:
+    <<: *hardened
+    image: nginxinc/nginx-unprivileged:1.29-alpine
+    environment:
+      API_UPSTREAM: api:8954
+      CORS_ALLOWED_REGEX: *cors
+      NGINX_ENVSUBST_FILTER: ^(API_UPSTREAM|CORS_ALLOWED_REGEX)$$
+    ports: ["127.0.0.1:${NGINX_PORT:-8953}:8080"]
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/generated:/etc/nginx/generated:ro
+      - nginx-cache:/var/cache/nginx
+    tmpfs: ["/tmp:uid=101,gid=101", "/etc/nginx/conf.d:uid=101,gid=101"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 15s
+      timeout: 5s
+    mem_limit: 128m
+    cpus: 0.5
+    depends_on: [api]
+
+  redis:
+    <<: *hardened
+    image: redis:6.2-alpine
+    user: "999:1000"
+    # Everything but the address blacklist is written again in each round of the data
+    # collector. So a snapshot every 15 minutes is enough, and Redis also takes one when
+    # it stops. `volatile-ttl` never evicts the blacklist, which has no TTL.
+    command: >-
+      redis-server --save 900 1 --appendonly no
+      --maxmemory 64mb --maxmemory-policy volatile-ttl
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+    mem_limit: 128m
+    cpus: 0.25
+
+volumes:
+  nginx-cache:
+  redis-data:

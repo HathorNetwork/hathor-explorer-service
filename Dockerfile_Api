@@ -1,0 +1,36 @@
+# The API as a long-running container. See deploy/README.md
+FROM python:3.13-slim AS dependencies
+
+RUN pip install --no-cache-dir poetry poetry-plugin-export
+WORKDIR /build
+COPY poetry.lock pyproject.toml ./
+RUN poetry export --only main,server --output requirements.txt \
+  && python -m venv /venv \
+  && /venv/bin/pip install --no-cache-dir --requirement requirements.txt
+
+FROM python:3.13-slim
+
+ENV PATH="/venv/bin:${PATH}" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PROMETHEUS_MULTIPROC_DIR=/tmp/metrics
+
+WORKDIR /app
+COPY --from=dependencies /venv /venv
+COPY common common
+COPY domain domain
+COPY gateways gateways
+COPY handlers handlers
+COPY server server
+COPY usecases usecases
+COPY utils utils
+COPY serverless.yml ./
+
+USER 10007:10007
+EXPOSE 8954
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s \
+  CMD ["python", "-c", "import os, urllib.request as r; r.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8954') + '/_live', timeout=4)"]
+
+# The metrics of the previous run are in the directory when the container restarts
+CMD ["sh", "-c", "rm -rf \"$PROMETHEUS_MULTIPROC_DIR\" && mkdir -p \"$PROMETHEUS_MULTIPROC_DIR\" && exec gunicorn --config server/gunicorn_conf.py server.wsgi"]
