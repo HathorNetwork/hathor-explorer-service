@@ -118,4 +118,7 @@ HEALTHCHECK_REDIS_ENABLED = config(
 )
 
 # API configuration
+# Functions of serverless.yml that the container does not serve. They answer 404, and
+# their code is not loaded, so what they need does not have to be configured.
+API_DISABLED_FUNCTIONS = config("API_DISABLED_FUNCTIONS", default="", cast=Csv())
 MAX_TX_CHILDREN = config("MAX_TX_CHILDREN", default=100)

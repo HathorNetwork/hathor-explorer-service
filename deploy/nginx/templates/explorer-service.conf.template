@@ -1,0 +1,183 @@
+# nginx in front of the API, with the cache and the limits that API Gateway gives to the
+# Lambda deployment. The image replaces ${API_UPSTREAM} and ${CORS_ALLOWED_REGEX} when it
+# starts.
+#
+#   client -> "cache" server (limit by IP, cache) -> "limits" server -> API
+#
+# There are two servers because nginx applies limit_req and limit_conn before it looks in
+# the cache. The limits of the second one count only the requests that need the API.
+
+# ── Cache ────────────────────────────────────────────────────────────────────────────
+# The API sets the TTL of each response with X-Accel-Expires.
+# An expired response is still used when the API fails, until nobody asks for it during the
+# `inactive` time. Hence a zone for the data that changes with each block, where an old
+# response is soon useless, and another for the rest. An item that gets a request more often
+# than that stays until the API recovers, so the age has no limit. The X-Cache-Status header
+# and the access log show it as STALE.
+proxy_cache_path /var/cache/nginx/fast keys_zone=fast:5m max_size=64m inactive=1m use_temp_path=off;
+proxy_cache_path /var/cache/nginx/slow keys_zone=slow:5m max_size=192m inactive=2h use_temp_path=off;
+
+# The response changes with these two headers. The API receives the same values that go in
+# the cache key, so the two cannot disagree.
+map $http_origin $cache_origin {
+    default "";
+    "~^(?:${CORS_ALLOWED_REGEX})" $http_origin;
+}
+map $http_accept $cache_accept {
+    default "";
+    "~*^\s*image/" "image/png";
+}
+
+include /etc/nginx/generated/maps.conf;
+
+# ── Limits ───────────────────────────────────────────────────────────────────────────
+# The client address comes from the proxy that terminates TLS, on a private network. It
+# must replace the X-Forwarded-For that the client sent.
+set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from 192.168.0.0/16;
+set_real_ip_from 127.0.0.0/8;
+real_ip_header X-Forwarded-For;
+
+limit_req_zone $binary_remote_addr zone=per_ip:10m rate=30r/s;
+
+# The API has 64 threads. The routes that wait for the fullnode can use 40 and the others
+# 16, so a slow fullnode does not stop the metadata. The rest is for /health and /metrics.
+limit_req_zone "fullnode" zone=fullnode_rate:32k rate=30r/s;
+limit_conn_zone "$pool" zone=pool:32k;
+
+limit_req_status 429;
+limit_conn_status 429;
+
+map $uri $pool {
+    default "light";
+    "~^/(?:node_api|token)/" "fullnode";
+}
+
+# ── Access log ───────────────────────────────────────────────────────────────────────
+# The hex_tx of a transaction can take many KB
+map $request_uri $log_uri {
+    "~^(?<log_uri_start>.{1,500})" $log_uri_start;
+}
+log_format json_access escape=json
+    '{"time":"$time_iso8601","ip":"$remote_addr","method":"$request_method",'
+    '"uri":"$log_uri","status":$status,"bytes":$body_bytes_sent,'
+    '"duration":$request_time,"upstream_duration":"$upstream_response_time",'
+    '"cache":"$upstream_cache_status","origin":"$http_origin",'
+    '"user_agent":"$http_user_agent","request_id":"$request_id"}';
+
+upstream limits {
+    server unix:/tmp/limits.sock;
+}
+
+# The address of the API container changes when a deploy creates it again
+resolver 127.0.0.11 valid=5s;
+upstream api {
+    zone api 64k;
+    # There is no other server to use while this one is marked as failed
+    server ${API_UPSTREAM} resolve max_fails=0;
+}
+
+server {
+    listen 8080;
+    server_tokens off;
+    default_type application/json;
+    access_log /dev/stdout json_access;
+
+    client_max_body_size 1m;
+    # decode_tx receives a whole transaction in the query string
+    large_client_header_buffers 4 16k;
+
+    limit_req zone=per_ip burst=100 nodelay;
+
+    # API Gateway ignores the slashes at the end of the path
+    rewrite ^(/.+?)/+$ $1;
+
+    proxy_http_version 1.1;
+    proxy_set_header Origin $cache_origin;
+    proxy_set_header Accept $cache_accept;
+    proxy_set_header Accept-Encoding "";
+    proxy_set_header X-Request-Id $request_id;
+    proxy_read_timeout 35s;
+    # The cache key has to fit in this buffer, and it can have a hex_tx
+    proxy_buffer_size 32k;
+    proxy_buffers 8 32k;
+    proxy_busy_buffers_size 64k;
+
+    proxy_cache_key "$uri?$args $cache_origin $cache_accept";
+    add_header X-Cache-Status $upstream_cache_status always;
+    # Equal requests wait for the first one, instead of all going to the fullnode. The
+    # time is a bit longer than the fullnode timeout of most routes (5 seconds). If the
+    # response was an error, which is not stored, the next request tries again.
+    proxy_cache_lock on;
+    proxy_cache_lock_age 6s;
+    proxy_cache_lock_timeout 6s;
+    proxy_cache_use_stale error timeout updating http_429 http_500 http_502 http_503 http_504;
+
+    include /etc/nginx/generated/locations.conf;
+
+    location / {
+        return 404 '{"message": "Not Found"}';
+    }
+
+    error_page 429 @too_many_requests;
+    error_page 502 503 504 =503 @unavailable;
+    location @too_many_requests {
+        return 429 '{"message": "Too Many Requests"}';
+    }
+    location @unavailable {
+        return 503 '{"message": "Service Unavailable"}';
+    }
+}
+
+server {
+    listen unix:/tmp/limits.sock;
+    server_tokens off;
+    default_type application/json;
+    access_log off;
+
+    client_max_body_size 1m;
+    large_client_header_buffers 4 16k;
+
+    # The API runs one request for each connection
+    proxy_http_version 1.1;
+    proxy_set_header Connection close;
+    proxy_set_header Host $host;
+    proxy_read_timeout 30s;
+    proxy_connect_timeout 5s;
+    # The thread of the API stays busy when the client gives up. Without this, limit_conn
+    # would count that thread as free.
+    proxy_ignore_client_abort on;
+    proxy_buffer_size 32k;
+    proxy_buffers 8 32k;
+    proxy_busy_buffers_size 64k;
+    # nginx hides this header by default, and then the other server would cache nothing
+    proxy_pass_header X-Accel-Expires;
+
+    location ~ ^/(?:node_api|token)/ {
+        limit_req zone=fullnode_rate burst=60 nodelay;
+        limit_conn pool 40;
+        proxy_pass http://api;
+    }
+
+    location / {
+        limit_conn pool 16;
+        proxy_pass http://api;
+    }
+
+    error_page 429 @too_many_requests;
+    error_page 502 503 504 =503 @unavailable;
+    location @too_many_requests {
+        return 429 '{"message": "Too Many Requests"}';
+    }
+    location @unavailable {
+        return 503 '{"message": "Service Unavailable"}';
+    }
+}
+
+# For the healthcheck of this container
+server {
+    listen 127.0.0.1:8081;
+    access_log off;
+    return 204;
+}

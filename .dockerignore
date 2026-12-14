@@ -4,6 +4,7 @@
 !domain
 !gateways
 !handlers
+!server
 !usecases
 !utils
 !daemons_runner.py

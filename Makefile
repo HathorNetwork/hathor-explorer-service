@@ -1,5 +1,5 @@
 
-py_sources = common/ daemons/ domain/ gateways/ handlers/ usecases/ utils/
+py_sources = common/ daemons/ domain/ gateways/ handlers/ server/ usecases/ utils/
 pytest_flags = -p no:warnings --cov=. --cov-report=html --cov-report=term --cov-report=xml --cov-fail-under=90
 mypy_flags = --warn-unused-configs --disallow-incomplete-defs --no-implicit-optional --warn-redundant-casts --warn-unused-ignores
 
@@ -103,6 +103,14 @@ deploy-daemons:
 .PHONY: run
 run:
 	docker-compose up
+
+.PHONY: nginx-routes
+nginx-routes:
+	python -m server.nginx
+
+.PHONY: run-api
+run-api:
+	docker compose -f deploy/compose.yml up --build
 
 .PHONY: validate_docs
 validate_docs:
