@@ -21,8 +21,9 @@ class DataCollector:
         self.healthcheck_ping_manager = healthcheck_ping_manager
 
     async def run(self) -> None:
-        await CollectNodesStatuses().collect()
-        if self.healthcheck_ping_manager:
+        saved = await CollectNodesStatuses().collect()
+        # Without the ping, the healthcheck service reports that the data is not updated
+        if saved and self.healthcheck_ping_manager:
             # This sends a ping to the configured healthcheck service (if any)
             await self.healthcheck_ping_manager.send_ping("data_collector")
 
