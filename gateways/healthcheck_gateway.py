@@ -24,13 +24,23 @@ class HealthcheckGateway:
             hathor_core_async_client or HathorCoreAsyncClient()
         )
         self.cache_client = cache_client or CacheClient()
-        # The index we provide here doesn't make much difference for the healthcheck
-        self.elastic_search_client = elastic_search_client or ElasticSearchClient(
-            ELASTIC_INDEX
-        )
-        self.wallet_service_db_client = (
-            wallet_service_db_client or WalletServiceDBClient()
-        )
+        self._elastic_search_client = elastic_search_client
+        self._wallet_service_db_client = wallet_service_db_client
+
+    # These two clients need their own configuration to be built, and their checks are
+    # optional. Build them on the first use, so that a disabled check needs no config.
+    @property
+    def elastic_search_client(self) -> ElasticSearchClient:
+        if self._elastic_search_client is None:
+            # The index we provide here doesn't make much difference for the healthcheck
+            self._elastic_search_client = ElasticSearchClient(ELASTIC_INDEX)
+        return self._elastic_search_client
+
+    @property
+    def wallet_service_db_client(self) -> WalletServiceDBClient:
+        if self._wallet_service_db_client is None:
+            self._wallet_service_db_client = WalletServiceDBClient()
+        return self._wallet_service_db_client
 
     async def get_hathor_core_health(self) -> Optional[dict]:
         """Retrieve hathor-core health information"""

@@ -1,9 +1,13 @@
 import json
+import os
+import subprocess
+import sys
 from io import BytesIO
 from unittest.mock import patch
 
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
+from pytest import mark
 
 from gateways.clients.s3_client import S3Client
 from tests.fixtures.metadata_factory import TokenMetadataFactory
@@ -89,3 +93,26 @@ class TestS3Client:
 
         assert default_client is not custom_client
         assert custom_client.meta.endpoint_url == "http://s3.local"
+
+    def test_has_short_timeouts(self):
+        config = S3Client().client.meta.config
+
+        assert config.connect_timeout == 2
+        assert config.read_timeout == 5
+        assert config.retries["total_max_attempts"] == 3
+
+    @mark.parametrize("unsigned", [True, False])
+    def test_unsigned_is_opt_in(self, unsigned):
+        # The config is read when the modules are imported, so use a new process
+        code = (
+            "from botocore import UNSIGNED;"
+            "from gateways.clients.s3_client import S3Client;"
+            "config = S3Client().client.meta.config;"
+            "print(config.signature_version is UNSIGNED)"
+        )
+        env = {**os.environ, "S3_UNSIGNED": str(unsigned)}
+        result = subprocess.run(
+            [sys.executable, "-c", code], env=env, capture_output=True, text=True
+        )
+
+        assert result.stdout.strip() == str(unsigned), result.stderr

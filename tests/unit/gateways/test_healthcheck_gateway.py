@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from gateways.healthcheck_gateway import HealthcheckGateway
 
@@ -46,3 +46,28 @@ class TestHealthcheckGateway(unittest.IsolatedAsyncioTestCase):
         result = self.healthcheck_gateway.ping_wallet_service_db()
         self.assertEqual(result, (True, "pong"))
         self.wallet_service_db_client.ping.assert_called_once()
+
+    @patch("gateways.healthcheck_gateway.WalletServiceDBClient")
+    @patch("gateways.healthcheck_gateway.ElasticSearchClient")
+    def test_optional_clients_are_built_on_first_use(self, elastic, wallet_db):
+        gateway = HealthcheckGateway(
+            hathor_core_async_client=self.hathor_core_async_client,
+            cache_client=self.cache_client,
+        )
+        gateway.ping_redis()
+        elastic.assert_not_called()
+        wallet_db.assert_not_called()
+
+        gateway.get_elasticsearch_health()
+        gateway.get_elasticsearch_health()
+        gateway.ping_wallet_service_db()
+        gateway.ping_wallet_service_db()
+        elastic.assert_called_once()
+        wallet_db.assert_called_once()
+
+    @patch("gateways.clients.elastic_search_client.ELASTIC_CLOUD_ID", None)
+    @patch("gateways.clients.elastic_search_client.ELASTIC_NODE", None)
+    def test_needs_no_elastic_config_when_its_check_is_off(self):
+        gateway = HealthcheckGateway(cache_client=self.cache_client)
+        gateway.ping_redis()
+        self.cache_client.ping.assert_called_once()

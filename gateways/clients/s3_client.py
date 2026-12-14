@@ -1,14 +1,26 @@
 from typing import Union
 
-from common.configuration import S3_ENDPOINT
+from botocore import UNSIGNED
+from botocore.config import Config
+
+from common.configuration import S3_ENDPOINT, S3_UNSIGNED
 from gateways.clients.boto3_client import get_boto3_client
+
+# The botocore defaults (60 seconds to connect and 60 to read, 5 attempts) can hold a
+# request for minutes. The files are small, so a slow answer means that S3 has a problem.
+S3_CONFIG = Config(
+    connect_timeout=2,
+    read_timeout=5,
+    retries={"total_max_attempts": 3},
+    signature_version=UNSIGNED if S3_UNSIGNED else None,
+)
 
 
 class S3Client:
     """This is an abstraction for boto3 s3 client"""
 
     def __init__(self) -> None:
-        self.client = get_boto3_client("s3", S3_ENDPOINT)
+        self.client = get_boto3_client("s3", S3_ENDPOINT, S3_CONFIG)
 
     def load_file(self, bucket: str, file: str) -> Union[str, None]:
         """Loads contents from a file from s3 bucket

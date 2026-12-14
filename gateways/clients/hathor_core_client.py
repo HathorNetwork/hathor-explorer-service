@@ -229,6 +229,11 @@ class HathorCoreClient:
     :type url: str, optional
     """
 
+    # Used when the caller gives no timeout. `requests` has no timeout of its own, so
+    # without this a fullnode that never answers would hold the caller forever.
+    # It is below the default Lambda timeout of 6 seconds.
+    DEFAULT_TIMEOUT = 5  # seconds
+
     def __init__(self, url: Optional[str] = None) -> None:
         self.url = url or HATHOR_CORE_URL
         self.log = logger.new(client="sync")
@@ -248,6 +253,7 @@ class HathorCoreClient:
         :rtype: Optional[str]
         """
         url = parse.urljoin(self.url, path)
+        kwargs.setdefault("timeout", self.DEFAULT_TIMEOUT)
 
         try:
             response = requests.get(url, params=params, **kwargs)
@@ -284,6 +290,7 @@ class HathorCoreClient:
         :rtype: Optional[str]
         """
         url = parse.urljoin(self.url, path)
+        kwargs.setdefault("timeout", self.DEFAULT_TIMEOUT)
 
         try:
             response = requests.post(url, json=body, **kwargs)
