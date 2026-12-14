@@ -37,8 +37,15 @@ class NodeGateway:
             hathor_core_async_client or HathorCoreAsyncClient()
         )
         self.cache_client = cache_client or CacheClient()
-        self.lambda_client = lambda_client or LambdaClient()
+        self._lambda_client = lambda_client
         self.log = logger.new()
+
+    @property
+    def lambda_client(self) -> LambdaClient:
+        # Built on the first use: most users of this gateway invoke no lambda
+        if self._lambda_client is None:
+            self._lambda_client = LambdaClient()
+        return self._lambda_client
 
     async def get_node_status_async(self) -> Dict[Any, Any]:
         """Retrieve status from full-node"""

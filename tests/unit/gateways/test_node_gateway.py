@@ -34,6 +34,14 @@ class TestNodeGateway:
         )
         assert result == 202
 
+    @patch("gateways.node_gateway.LambdaClient")
+    def test_lambda_client_is_built_on_first_use(self, lambda_client):
+        gateway = NodeGateway()
+        lambda_client.assert_not_called()
+
+        assert gateway.lambda_client is gateway.lambda_client
+        lambda_client.assert_called_once_with()
+
     @patch("gateways.node_gateway.DATA_AGGREGATOR_LAMBDA_NAME", None)
     def test_node_to_data_aggregator_error(self, lambda_client):
         gateway = NodeGateway(lambda_client=lambda_client)

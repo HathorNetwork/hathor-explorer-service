@@ -55,6 +55,9 @@ LAMBDA_INVOKE_URL = config("LAMBDA_INVOKE_URL", default=None)
 S3_ENDPOINT = config("S3_ENDPOINT", default=None)
 
 DATA_AGGREGATOR_LAMBDA_NAME = config("DATA_AGGREGATOR_LAMBDA_NAME", default=None)
+# Aggregate the nodes data in the data collector itself, instead of invoking the Lambda.
+# The collector then writes to Redis, so it needs the same REDIS_* config as the API.
+DATA_AGGREGATOR_INLINE = config("DATA_AGGREGATOR_INLINE", default=False, cast=bool)
 
 HATHOR_CORE_URL = config("HATHOR_CORE_URL", default=None)
 
