@@ -1,0 +1,76 @@
+# Builds the image of the API (deploy/README.md)
+name: API image
+
+on:
+  pull_request:
+    paths:
+      - '.dockerignore'
+      - '.github/workflows/api-image.yml'
+      - 'Dockerfile_Api'
+      - 'deploy/**'
+      - 'poetry.lock'
+      - 'server/**'
+      - 'serverless.yml'
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        # https://github.com/actions/checkout/releases/tag/v6.0.2
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Start the containers
+        run: docker compose -f deploy/compose.yml up --build --detach --wait --wait-timeout 120
+
+      # These requests need no fullnode
+      - name: Check the routes
+        run: |
+          status() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8953$1"; }
+          set -x
+          test "$(status /node_api/transaction)" = 400
+          test "$(status /node/)" = 200
+          test "$(status /tokens)" = 404
+          test "$(status /nope)" = 404
+          test "$(status /health)" = 404
+          test "$(status /metrics)" = 404
+
+      - name: Show the logs
+        if: failure()
+        run: docker compose -f deploy/compose.yml logs
+
+  publish:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/hathornetwork/hathor-explorer-service-api
+    steps:
+      - name: Checkout
+        # https://github.com/actions/checkout/releases/tag/v6.0.2
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Build and push the image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker build --file Dockerfile_Api --tag "$IMAGE:$GITHUB_REF_NAME" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          docker logout ghcr.io
